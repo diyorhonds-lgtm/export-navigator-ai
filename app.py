@@ -46,3 +46,45 @@ def load_hs_from_json():
     for src in HS_JSON_URLS:
         try:
             if src.startswith("http"):
+                r = requests.get(src, timeout=5)
+                if r.status_code != 200:
+                    continue
+                raw = r.json()
+            elif os.path.exists(src):
+                with open(src, "r", encoding="utf-8") as f:
+                    raw = json.load(f)
+            else:
+                continue
+
+            for row in raw:
+                code = str(row.get("hscode", row.get("code", ""))).strip()
+                desc = str(row.get("description", row.get("name", ""))).strip()
+                if len(code) == 6 and code.isdigit():
+                    uz_name = UZ_KEYWORDS.get(code, "")
+                    label = f"{code} — {uz_name + ' / ' if uz_name else ''}{desc[:90]}"
+                    items.append({"code": code, "label": label, "name": uz_name or desc[:60]})
+            if items:
+                break
+        except Exception:
+            continue
+
+    if not items:
+        for code, uz_name in UZ_KEYWORDS.items():
+            items.append({"code": code, "label": f"{code} — {uz_name}", "name": uz_name})
+    return items
+
+# ---------------------------------------------------------
+# 2. ВАЛЮТА КУРСИ (ЎзР МБ Очиқ API)
+# ---------------------------------------------------------
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_usd_rate(currency: str) -> float:
+    if currency == "USD":
+        return 1.0
+    fallback = {"UZS": 12900.0, "EUR": 0.92, "RUB": 95.0, "GBP": 0.79}
+    try:
+        r = requests.get("https://cbu.uz/uz/arkhiv-kursov-valyut/json/", timeout=4)
+        if r.status_code == 200:
+            rates = {item["Ccy"]: float(item["Rate"]) for item in r.json()}
+            usd_uzs = rates.get("USD", 12900.0)
+            if currency == "UZS":
+                return usd_uzs
